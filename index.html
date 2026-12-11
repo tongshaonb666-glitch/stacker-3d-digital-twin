@@ -417,9 +417,10 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-    const ASSET_VER = 'v=6';
+    const ASSET_VER = 'v=7';
 
     // =========================================================================
     // 1. Scene, Renderer, Lights, OrbitControls
@@ -539,6 +540,7 @@
     const loadBar = document.getElementById('load-bar');
     const loadStatus = document.getElementById('load-status');
     const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
 
     function loadGLB(url) {
       return new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
