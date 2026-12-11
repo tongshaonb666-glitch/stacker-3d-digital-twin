@@ -2,18 +2,18 @@
   "assets": {
     "box_unit": {
       "file": "assets/box_unit.glb",
-      "bytes": 8192,
+      "bytes": 8188,
       "tris": 92
     },
     "carriage_z": {
       "file": "assets/carriage_z.glb",
-      "bytes": 10160456,
-      "tris": 121693
+      "bytes": 10191392,
+      "tris": 122103
     },
     "env_static": {
       "file": "assets/env_static.glb",
-      "bytes": 28065520,
-      "tris": 334150
+      "bytes": 29049876,
+      "tris": 345836
     },
     "hook_1": {
       "file": "assets/hook_1.glb",
@@ -37,71 +37,71 @@
     },
     "mid_fork": {
       "file": "assets/mid_fork.glb",
-      "bytes": 1067228,
-      "tris": 13650
+      "bytes": 899680,
+      "tris": 11502
     },
     "stacker_x": {
       "file": "assets/stacker_x.glb",
-      "bytes": 23907880,
-      "tris": 287725
+      "bytes": 24021688,
+      "tris": 289055
     },
     "top_fork": {
       "file": "assets/top_fork.glb",
-      "bytes": 1611548,
-      "tris": 20638
+      "bytes": 1651016,
+      "tris": 21144
     }
   },
   "hook_pivots": {
     "hook_1": [
-      -0.31898,
-      0.8027,
-      2.10457
+      -0.31897,
+      0.6805,
+      2.4379
     ],
     "hook_2": [
-      0.31902,
-      0.8027,
-      2.10457
+      0.31903,
+      0.6805,
+      2.4379
     ],
     "hook_3": [
-      -0.31898,
-      0.8027,
-      1.61857
+      -0.31897,
+      0.6805,
+      1.9519
     ],
     "hook_4": [
-      0.31902,
-      0.8027,
-      1.61857
+      0.31903,
+      0.6805,
+      1.9519
     ]
   },
   "tower_light_pos": [
     0.2696,
-    2.9972,
-    2.8845
+    2.875,
+    3.2178
   ],
   "coords": {
     "world_offset_mm": [
-      -1330.7,
-      -61.8,
+      -1332.9,
+      -59.6,
       -5500.0
     ],
     "rail_center_x_m": 0.0,
-    "origin_z_m": 1.86157,
+    "origin_z_m": 2.1949,
     "inbound_box_bottom_pos": [
       -0.9332,
-      0.7322,
-      1.86157
+      0.61,
+      2.1949
     ],
     "outbound_box_bottom_pos": [
       0.9332,
-      0.7322,
-      1.86157
+      0.61,
+      2.1949
     ],
     "carriage_box_bottom_at_origin": [
       0.0,
-      0.7322,
-      1.86157
+      0.61,
+      2.1949
     ],
-    "rack_col1_z_m": 0.1312,
+    "rack_col1_z_m": 0.46453,
     "rack_col_step_z_m": -0.6862,
     "rack_row1_y_m": 0.81,
     "rack_row_step_y_m": 0.6,
@@ -109,7 +109,7 @@
     "fork_extend_inbound_x_m": -0.9332,
     "fork_extend_outbound_x_m": 0.9332,
     "fork_extend_rack_x_m": 0.8262,
-    "lift_row1_offset_y_m": 0.0778,
+    "lift_row1_offset_y_m": 0.2,
     "pre_occupied_slots": []
   }
 }

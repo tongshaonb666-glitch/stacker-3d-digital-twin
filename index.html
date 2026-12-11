@@ -420,7 +420,7 @@
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-    const ASSET_VER = 'v=7';
+    const ASSET_VER = 'v=8';
 
     // =========================================================================
     // 1. Scene, Renderer, Lights, OrbitControls
@@ -1106,7 +1106,7 @@
           return (dy / tgt.dY) * tgt.plcZ_mm;
         }
       }
-      return dy * 1000 + 122.2;
+      return dy * 1000;
     }
 
     function getThesisPlcY() {
