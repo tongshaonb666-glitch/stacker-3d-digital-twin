@@ -1,0 +1,1395 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>夹抱式堆垛机3D数字孪生仿真-曾博通</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/build/three.module.js",
+        "three/addons/": "./vendor/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg-panel: rgba(255, 255, 255, 0.87);
+      --bg-chip: rgba(241, 245, 249, 0.92);
+      --border: rgba(15, 23, 42, 0.11);
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #2563eb;
+      --emerald: #059669;
+      --amber: #d97706;
+      --rose: #e11d48;
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+    }
+    body.dark {
+      --bg-panel: rgba(15, 23, 42, 0.85);
+      --bg-chip: rgba(30, 41, 59, 0.92);
+      --border: rgba(148, 163, 184, 0.2);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+      background: #e8eef5; color: var(--text);
+      user-select: none;
+    }
+    #canvas-wrap { position: fixed; inset: 0; width: 100%; height: 100%; }
+    canvas.webgl { display: block; width: 100%; height: 100%; outline: none; }
+
+    /* Loading Overlay */
+    #loading-overlay {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+      transition: opacity 0.45s ease;
+    }
+    #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+    .loader-card {
+      background: #fff; border: 1px solid rgba(15,23,42,0.08);
+      border-radius: 16px; padding: 28px 36px; width: 380px;
+      box-shadow: 0 20px 50px rgba(15,23,42,0.12); text-align: center;
+    }
+    .loader-title { font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
+    .loader-sub { font-size: 12px; color: #64748b; margin-bottom: 16px; }
+    .progress-track { width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .progress-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #06b6d4);
+      border-radius: 999px; transition: width 0.2s ease;
+    }
+    #load-status { margin-top: 10px; font-size: 12px; color: #334155; font-family: Consolas, monospace; }
+
+    /* Top Header Bar */
+    .top-bar {
+      position: fixed; top: 14px; left: 16px; right: 356px; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; transition: right 0.25s ease;
+    }
+    body.panel-collapsed .top-bar { right: 16px; }
+    .brand-pill {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 10px;
+      background: var(--bg-panel); backdrop-filter: blur(14px);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 8px 14px; box-shadow: var(--shadow);
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--emerald); box-shadow: 0 0 10px var(--emerald);
+    }
+    .brand-dot.busy { background: #22c55e; animation: pulse 1.2s infinite; }
+    .brand-dot.out-busy { background: #f97316; box-shadow: 0 0 10px #f97316; animation: pulse 1.2s infinite; }
+    .brand-dot.idle { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+    @keyframes pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.32); opacity: 0.65; } }
+    .brand-text h1 { font-size: 14px; font-weight: 700; line-height: 1.2; }
+    .brand-text p { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    .cam-toolbar {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: var(--bg-panel); backdrop-filter: blur(14px);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 6px 8px; box-shadow: var(--shadow);
+    }
+    .btn-chip {
+      border: 1px solid var(--border); background: var(--bg-chip); color: var(--text);
+      font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 8px;
+      cursor: pointer; transition: all 0.16s ease; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .btn-chip:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-chip.rec-active { background: var(--rose); color: #fff; border-color: var(--rose); animation: pulse 1s infinite; }
+
+    /* Bottom-Left PLC Telemetry HUD */
+    .hud-bottom {
+      position: fixed; bottom: 16px; left: 16px; z-index: 20;
+      display: flex; align-items: flex-end; gap: 12px; pointer-events: none;
+    }
+    .telemetry-card {
+      pointer-events: auto;
+      background: var(--bg-panel); backdrop-filter: blur(14px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px 16px; box-shadow: var(--shadow); min-width: 400px;
+    }
+    .step-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .step-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+      background: rgba(37, 99, 235, 0.12); color: var(--accent);
+      font-family: Consolas, monospace; white-space: nowrap;
+    }
+    .step-badge.outbound { background: rgba(234, 88, 12, 0.15); color: #ea580c; }
+    .step-desc { font-size: 12.5px; font-weight: 600; color: var(--text); flex: 1; }
+    .axis-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .axis-box {
+      background: var(--bg-chip); border: 1px solid var(--border);
+      border-radius: 9px; padding: 6px 8px;
+    }
+    .axis-label { font-size: 10.5px; color: var(--text-muted); }
+    .axis-val { font-size: 13.5px; font-weight: 700; font-family: Consolas, monospace; margin-top: 2px; }
+
+    .mini-plot-card {
+      pointer-events: auto;
+      background: var(--bg-panel); backdrop-filter: blur(14px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 8px 10px; box-shadow: var(--shadow);
+    }
+    .mini-plot-title { font-size: 10.5px; color: var(--text-muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
+    #xz-canvas { display: block; border-radius: 6px; background: rgba(15, 23, 42, 0.05); }
+    body.dark #xz-canvas { background: rgba(255, 255, 255, 0.05); }
+
+    /* Right Control Panel */
+    .side-panel {
+      position: fixed; top: 14px; right: 16px; bottom: 16px; width: 326px; z-index: 25;
+      background: var(--bg-panel); backdrop-filter: blur(16px);
+      border: 1px solid var(--border); border-radius: 16px;
+      box-shadow: var(--shadow); display: flex; flex-direction: column;
+      overflow: hidden; transition: transform 0.25s ease;
+    }
+    body.panel-collapsed .side-panel { transform: translateX(360px); }
+    .panel-header {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .panel-header h2 { font-size: 14px; font-weight: 700; }
+    .panel-body {
+      padding: 12px 15px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 11px;
+    }
+
+    /* Mode Switch Tabs */
+    .mode-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: var(--bg-chip); padding: 4px; border-radius: 11px; border: 1px solid var(--border);
+    }
+    .mode-tab {
+      border: none; border-radius: 8px; padding: 7px 6px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+      background: transparent; color: var(--text-muted); transition: all 0.16s ease;
+    }
+    .mode-tab.active-in {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+    }
+    .mode-tab.active-out {
+      background: linear-gradient(135deg, #ea580c, #d97706); color: #fff;
+      box-shadow: 0 3px 10px rgba(234, 88, 12, 0.28);
+    }
+
+    .section-title {
+      font-size: 11.5px; font-weight: 700; color: var(--text-muted);
+      letter-spacing: 0.3px; margin-bottom: 6px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .btn-primary {
+      width: 100%; padding: 9px 12px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.30); transition: transform 0.12s ease, opacity 0.15s;
+    }
+    .btn-primary.outbound {
+      background: linear-gradient(135deg, #ea580c, #c2410c);
+      box-shadow: 0 4px 14px rgba(234, 88, 12, 0.30);
+    }
+    .btn-primary:hover { opacity: 0.94; transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+    .btn-emerald {
+      width: 100%; padding: 9px 12px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, #059669, #047857); color: #fff;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(5, 150, 105, 0.28); transition: transform 0.12s ease, opacity 0.15s;
+    }
+    .btn-emerald.outbound {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      box-shadow: 0 4px 14px rgba(217, 119, 6, 0.28);
+    }
+    .btn-emerald:hover { opacity: 0.94; transform: translateY(-1px); }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-secondary {
+      padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px;
+      background: var(--bg-chip); color: var(--text); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* 6x6 Rack Slot Grid */
+    .rack-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+    .slot-cell {
+      aspect-ratio: 1.25 / 1; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--bg-chip); color: var(--text);
+      font-size: 11px; font-weight: 600; font-family: Consolas, monospace;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .slot-cell:hover { border-color: var(--accent); transform: scale(1.05); }
+    .slot-cell.disabled { opacity: 0.55; cursor: not-allowed; }
+    .slot-cell.disabled:hover { transform: none; border-color: var(--border); }
+    .slot-cell.occupied {
+      background: rgba(5, 150, 105, 0.22); border-color: rgba(5, 150, 105, 0.65);
+      color: #047857;
+    }
+    body.dark .slot-cell.occupied { color: #34d399; }
+    .slot-cell.selected {
+      background: rgba(37, 99, 235, 0.18); border-color: #2563eb;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35); color: #1d4ed8;
+    }
+    body.dark .slot-cell.selected { color: #93c5fd; }
+    .slot-cell.selected-out {
+      background: rgba(234, 88, 12, 0.22); border-color: #ea580c;
+      box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.35); color: #c2410c;
+    }
+    body.dark .slot-cell.selected-out { color: #fdba74; }
+    .slot-cell.active-target {
+      background: #2563eb; color: #fff; border-color: #1d4ed8;
+      animation: pulse 1.1s infinite;
+    }
+    .slot-cell.active-target-out {
+      background: #ea580c; color: #fff; border-color: #c2410c;
+      animation: pulse 1.1s infinite;
+    }
+    .legend {
+      display: flex; gap: 10px; font-size: 10.5px; color: var(--text-muted); margin-top: 6px; flex-wrap: wrap;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .dot-sm { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+    .slider-row { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+
+    .log-box {
+      background: var(--bg-chip); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 10px; font-family: Consolas, monospace; font-size: 11px;
+      height: 105px; overflow-y: auto; line-height: 1.55; color: var(--text-muted);
+    }
+    .log-line strong { color: var(--accent); }
+    .log-line strong.out-tag { color: #ea580c; }
+    .hint-footer {
+      font-size: 11px; color: var(--text-muted); padding: 8px 14px;
+      border-top: 1px solid var(--border); background: var(--bg-chip);
+      display: flex; justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay">
+    <div class="loader-card">
+      <div class="loader-title">正在加载 SolidWorks 实景三维总装模型</div>
+      <div class="loader-sub">夹抱式巷道堆垛机 · 自动入库 & 自动出库 · S7-1511PN 孪生内核</div>
+      <div class="progress-track"><div class="progress-fill" id="load-bar"></div></div>
+      <div id="load-status">初始化 WebGL 引擎...</div>
+    </div>
+  </div>
+
+  <!-- Top Toolbar -->
+  <div class="top-bar">
+    <div class="brand-pill">
+      <div class="brand-dot idle" id="status-dot"></div>
+      <div class="brand-text">
+        <h1>夹抱式堆垛机3D数字孪生仿真-曾博通</h1>
+        <p>实景 SolidWorks 总装模型 · 左键旋转 / 右键平移 / 滚轮缩放</p>
+      </div>
+    </div>
+    <div class="cam-toolbar">
+      <button class="btn-chip active" data-cam="iso">等轴测全景</button>
+      <button class="btn-chip" data-cam="follow">货叉跟随特写</button>
+      <button class="btn-chip" data-cam="front">货架正视</button>
+      <button class="btn-chip" data-cam="top">巷道俯视</button>
+      <button class="btn-chip" id="btn-theme" title="切换浅色/深色背景">浅/深色</button>
+      <button class="btn-chip" id="btn-rec" title="录制当前3D视角视频">录制视频</button>
+      <button class="btn-chip" id="btn-toggle-panel" title="隐藏/显示控制面板 (快捷键H)">隐藏面板</button>
+    </div>
+  </div>
+
+  <!-- Bottom-Left Live PLC HUD -->
+  <div class="hud-bottom">
+    <div class="telemetry-card">
+      <div class="step-row">
+        <span class="step-badge" id="hud-step">入库 STEP 0</span>
+        <span class="step-desc" id="hud-desc">待命就绪 · 请选择目标货位或点击一键作业</span>
+      </div>
+      <div class="axis-grid">
+        <div class="axis-box">
+          <div class="axis-label">PLC X (行走)</div>
+          <div class="axis-val" id="val-x">0.0 mm</div>
+        </div>
+        <div class="axis-box">
+          <div class="axis-label">PLC Z (抬升)</div>
+          <div class="axis-val" id="val-z">0.0 mm</div>
+        </div>
+        <div class="axis-box">
+          <div class="axis-label">PLC Y (叉体)</div>
+          <div class="axis-val" id="val-y">0.0 mm</div>
+        </div>
+        <div class="axis-box">
+          <div class="axis-label">货钩 / 目标</div>
+          <div class="axis-val" id="val-hook">松开 · 0#</div>
+        </div>
+      </div>
+    </div>
+    <div class="mini-plot-card">
+      <div class="mini-plot-title">
+        <span>X-Z 直线插补轨迹</span>
+        <span id="hud-count">入:0 出:0</span>
+      </div>
+      <canvas id="xz-canvas" width="168" height="92"></canvas>
+    </div>
+  </div>
+
+  <!-- Right PLC Control Panel -->
+  <aside class="side-panel">
+    <div class="panel-header">
+      <h2 id="panel-mode-title">FB_AutoInbound 自动入库</h2>
+      <span style="font-size:11px;color:var(--text-muted);font-family:Consolas;">S7-1511PN</span>
+    </div>
+    <div class="panel-body">
+      <!-- Mode Tabs -->
+      <div class="mode-tabs">
+        <button class="mode-tab active-in" id="tab-inbound">自动入库 (Inbound)</button>
+        <button class="mode-tab" id="tab-outbound">自动出库 (Outbound)</button>
+      </div>
+
+      <div>
+        <div class="section-title">
+          <span id="batch-label">快捷连续作业</span>
+          <span style="font-weight:500;">S曲线规划</span>
+        </div>
+        <button class="btn-emerald" id="btn-batch">▶ 一键按序连续入库（1# → 36#）</button>
+      </div>
+
+      <div>
+        <div class="section-title">
+          <span id="grid-hint">6×6 货位状态（点击空货位入库）</span>
+          <span id="sel-label" style="color:var(--accent);">自动检索 (0#)</span>
+        </div>
+        <div class="rack-grid" id="rack-grid"></div>
+        <div class="legend">
+          <span><i class="dot-sm" style="background:rgba(100,116,139,0.28)"></i>空货位</span>
+          <span><i class="dot-sm" style="background:#059669"></i>已存料箱</span>
+          <span><i class="dot-sm" style="background:#2563eb"></i>入库目标</span>
+          <span><i class="dot-sm" style="background:#ea580c"></i>出库目标</span>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button class="btn-primary" id="btn-start-one">启动单箱入库（指定货位 / 0#自动寻址）</button>
+        <div class="btn-row">
+          <button class="btn-secondary" id="btn-pause">暂停 / 继续</button>
+          <button class="btn-secondary" id="btn-reset">清空重置</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">
+          <span>仿真倍速</span>
+          <span id="speed-val" style="font-family:Consolas;">1.2×</span>
+        </div>
+        <div class="slider-row">
+          <span>0.5×</span>
+          <input type="range" id="speed-slider" min="0.5" max="3.0" step="0.1" value="1.2" />
+          <span>3.0×</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title"><span>PLC 步序日志 (Inbound / Outbound)</span></div>
+        <div class="log-box" id="plc-log"></div>
+      </div>
+    </div>
+    <div class="hint-footer">
+      <span>快捷键: H 隐藏面板 / Space 暂停</span>
+      <span>60 FPS WebGL</span>
+    </div>
+  </aside>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const ASSET_VER = 'v=6';
+
+    // =========================================================================
+    // 1. Scene, Renderer, Lights, OrbitControls
+    // =========================================================================
+    const container = document.getElementById('canvas-wrap');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.className = 'webgl';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeaf0f6);
+    scene.fog = new THREE.Fog(0xeaf0f6, 18, 42);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.65;
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.05, 80);
+    camera.position.set(8.8, 4.8, 6.4);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0.2, 2.25, -1.1);
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 0.8;
+    controls.maxDistance = 26;
+    controls.update();
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xb8c7da, 0.85);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    dirLight.position.set(7, 12, 8);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 30;
+    const d = 8.5;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
+    fillLight.position.set(-8, 5, -7);
+    scene.add(fillLight);
+
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.88, metalness: 0.05 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.004;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(24, 48, 0x94a3b8, 0xcbd5e1);
+    grid.position.y = -0.002;
+    scene.add(grid);
+
+    // =========================================================================
+    // 2. Kinematic Rig Groups & Dynamic Box Management
+    // =========================================================================
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    const stackerGroup = new THREE.Group();
+    const carriageGroup = new THREE.Group();
+    const midForkGroup = new THREE.Group();
+    const topForkGroup = new THREE.Group();
+    const hookPivots = {};
+    const placedBoxesGroup = new THREE.Group();
+
+    worldGroup.add(stackerGroup);
+    worldGroup.add(placedBoxesGroup);
+    stackerGroup.add(carriageGroup);
+    carriageGroup.add(midForkGroup);
+    carriageGroup.add(topForkGroup);
+
+    // Target slot wireframe highlight
+    const highlightGeo = new THREE.BoxGeometry(0.66, 0.28, 0.48);
+    const highlightLineMat = new THREE.LineBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.92 });
+    const highlightFillMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.14, depthWrite: false });
+    const targetHighlight = new THREE.Group();
+    targetHighlight.add(
+      new THREE.LineSegments(new THREE.EdgesGeometry(highlightGeo), highlightLineMat),
+      new THREE.Mesh(highlightGeo, highlightFillMat)
+    );
+    targetHighlight.visible = false;
+    worldGroup.add(targetHighlight);
+
+    // Glowing 3D tower light beacon on cabinet
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.6, roughness: 0.2
+    });
+    const beaconMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.11, 20), beaconMat);
+    beaconMesh.visible = false;
+    stackerGroup.add(beaconMesh);
+
+    let rigConfig = null;
+    let boxTemplate = null;
+    let inboundWaitingBox = null;
+    let outboundRestingBox = null;
+    let carriedBox = null;
+    const placedBoxMeshes = new Map();
+
+    // =========================================================================
+    // 3. Load Assets (100% Offline)
+    // =========================================================================
+    const loadBar = document.getElementById('load-bar');
+    const loadStatus = document.getElementById('load-status');
+    const loader = new GLTFLoader();
+
+    function loadGLB(url) {
+      return new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
+    }
+
+    function enableShadows(obj, cast = true, recv = true) {
+      obj.traverse((c) => {
+        if (c.isMesh) { c.castShadow = cast; c.receiveShadow = recv; }
+      });
+    }
+
+    async function initAssets() {
+      loadStatus.textContent = '读取装配坐标配置 rig_config.json...';
+      const resp = await fetch(`./assets/rig_config.json?${ASSET_VER}`);
+      rigConfig = await resp.json();
+
+      const tasks = [
+        { key: 'env_static', label: '导轨外框与 6×6 空货架', target: worldGroup },
+        { key: 'stacker_x', label: '堆垛机主机 (X行走轴)', target: stackerGroup },
+        { key: 'carriage_z', label: '载货台与固定叉 (Z抬升轴)', target: carriageGroup },
+        { key: 'mid_fork', label: '二级中叉与同步带 (0.5Y)', target: midForkGroup },
+        { key: 'top_fork', label: '三级移动叉 (1.0Y伸缩)', target: topForkGroup },
+        { key: 'hook_1', label: '前左货钩', hook: true },
+        { key: 'hook_2', label: '后左货钩', hook: true },
+        { key: 'hook_3', label: '前右货钩', hook: true },
+        { key: 'hook_4', label: '后右货钩', hook: true },
+        { key: 'box_unit', label: '标准无托盘料箱', box: true },
+      ];
+
+      for (let i = 0; i < tasks.length; i++) {
+        const t = tasks[i];
+        loadStatus.textContent = `加载 [${i + 1}/${tasks.length}] ${t.label}...`;
+        loadBar.style.width = `${Math.round(((i + 0.5) / tasks.length) * 100)}%`;
+        const gltf = await loadGLB(`./assets/${t.key}.glb?${ASSET_VER}`);
+        const root = gltf.scene;
+        enableShadows(root, true, true);
+
+        if (t.box) {
+          boxTemplate = root;
+        } else if (t.hook) {
+          const piv = new THREE.Group();
+          const p = rigConfig.hook_pivots[t.key];
+          piv.position.set(p[0], p[1], p[2]);
+          piv.add(root);
+          topForkGroup.add(piv);
+          hookPivots[t.key] = piv;
+        } else {
+          t.target.add(root);
+        }
+        loadBar.style.width = `${Math.round(((i + 1) / tasks.length) * 100)}%`;
+      }
+
+      if (rigConfig.tower_light_pos) {
+        const tp = rigConfig.tower_light_pos;
+        beaconMesh.position.set(tp[0], tp[1] + 0.04, tp[2]);
+        beaconMesh.visible = true;
+      }
+
+      buildRackGridUI();
+      addLog('SYSTEM', 'SolidWorks 实景总装加载完成 (36 货位初始全空，支持自动入库与自动出库)');
+      loadStatus.textContent = '加载完成！';
+      setTimeout(() => document.getElementById('loading-overlay').classList.add('hidden'), 260);
+    }
+
+    function cloneBoxMesh() {
+      const m = boxTemplate.clone(true);
+      enableShadows(m, true, true);
+      return m;
+    }
+
+    function spawnInboundBox() {
+      if (inboundWaitingBox) worldGroup.remove(inboundWaitingBox);
+      if (!boxTemplate) return;
+      inboundWaitingBox = cloneBoxMesh();
+      const p = rigConfig.coords.inbound_box_bottom_pos;
+      inboundWaitingBox.position.set(p[0], p[1], p[2]);
+      worldGroup.add(inboundWaitingBox);
+    }
+
+    function clearOutboundBox() {
+      if (outboundRestingBox) {
+        worldGroup.remove(outboundRestingBox);
+        outboundRestingBox = null;
+      }
+    }
+
+    // =========================================================================
+    // 4. PLC Coordinates & Dual State Machine (FB_AutoInbound + FB_AutoOutbound)
+    // =========================================================================
+    function slotToRowCol(slot) {
+      const r = Math.floor((slot - 1) / 6) + 1;
+      const c = ((slot - 1) % 6) + 1;
+      return { r, c };
+    }
+
+    function slotToWorldTarget(slot) {
+      const { r, c } = slotToRowCol(slot);
+      const C = rigConfig.coords;
+      const targetZ = C.rack_col1_z_m + (c - 1) * C.rack_col_step_z_m;
+      const dZ = targetZ - C.origin_z_m;
+      const dY = C.lift_row1_offset_y_m + (r - 1) * C.rack_row_step_y_m;
+      const boxWorld = [C.rack_box_x_m, C.rack_row1_y_m + (r - 1) * C.rack_row_step_y_m, targetZ];
+      // 严格对应论文式(4-3)(4-4)与图4.2的货位目标坐标 (mm)
+      const plcX_mm = -1730.37 - (c - 1) * 686.20;
+      const plcZ_mm = 200.0 + (r - 1) * 600.0;
+      return { r, c, dZ, dY, boxWorld, plcX_mm, plcZ_mm };
+    }
+
+    function sCurve(u) {
+      const t = Math.max(0, Math.min(1, u));
+      return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    const INBOUND_STEPS = {
+      0:  '待命就绪 · 入库台料箱检测 (%I0.4)',
+      10: '移动叉体前伸至入库台取料 (Y = -826.2 mm)',
+      20: '四货钩同步向内摆动夹紧料箱 (o_HookClamp)',
+      30: '带箱缩回至居中安全位 (Y = 0 mm)',
+      40: 'X-Z 两轴直线插补联动运行至目标货位',
+      50: '200 ms 货位空闲安全复核 (tonVerify)',
+      60: '移动叉体向后伸出送箱入位 (Y = +826.2 mm)',
+      70: '四货钩同步反转松开卸料 (o_HookRelease)',
+      80: '空叉缩回居中位并置位货位占用',
+      90: 'X-Z 联动空载返回 0# 入库台基准原点',
+    };
+
+    const OUTBOUND_STEPS = {
+      0:   '待命就绪 · 请选择已有货箱货位或自动检索',
+      10:  '空载 X-Z 直线插补联动运行至目标货位前',
+      20:  '200 ms 货位有货复核，防止空取 (tonVerify)',
+      30:  '移动叉体向后伸出进入货位取料 (Y = +826.2 mm)',
+      40:  '四货钩同步向内摆动夹紧料箱 (o_HookClamp)',
+      50:  '带箱缩回居中并清零该货位占用状态',
+      60:  '带箱 X-Z 直线插补返回 0# 出库台基准位',
+      70:  '校验出库台空位传感器 (%I0.5=FALSE)',
+      80:  '移动叉体向出库台伸出放料 (Y = +826.2 mm)',
+      90:  '四货钩同步反转松开卸料 (o_HookRelease)',
+      100: '空叉缩回居中位，完成自动出库闭环',
+    };
+
+    const plc = {
+      uiMode: 'inbound',     // 'inbound' | 'outbound'
+      activeJobType: 'inbound',
+      step: 0,
+      targetSlotCfg: 0,
+      workSlot: 0,
+      queue: [],             // array of { type: 'inbound'|'outbound', slot }
+      occupied: new Array(37).fill(false),
+      inboundCount: 0,
+      outboundCount: 0,
+      paused: false,
+      speed: 1.2,
+
+      curDZ: 0, curDY: 0, curForkX: 0, curHookRad: 0,
+      hookClamped: false,
+
+      phaseT: 0, phaseDur: 1,
+      fromDZ: 0, fromDY: 0, fromForkX: 0, fromHook: 0,
+      toDZ: 0,   toDY: 0,   toForkX: 0,   toHook: 0,
+      trail: [[0, 0]],
+    };
+
+    function setUIMode(mode) {
+      if (plc.step !== 0) return; // Don't switch mid-cycle
+      plc.uiMode = mode;
+      plc.targetSlotCfg = 0;
+      const isOut = mode === 'outbound';
+      document.getElementById('tab-inbound').className = 'mode-tab' + (!isOut ? ' active-in' : '');
+      document.getElementById('tab-outbound').className = 'mode-tab' + (isOut ? ' active-out' : '');
+      document.getElementById('panel-mode-title').textContent =
+        isOut ? 'FB_AutoOutbound 自动出库' : 'FB_AutoInbound 自动入库';
+      const batchBtn = document.getElementById('btn-batch');
+      batchBtn.className = 'btn-emerald' + (isOut ? ' outbound' : '');
+      batchBtn.textContent = isOut
+        ? '▶ 一键按序连续出库（逐箱清空货架）'
+        : '▶ 一键按序连续入库（1# → 36#）';
+      const startBtn = document.getElementById('btn-start-one');
+      startBtn.className = 'btn-primary' + (isOut ? ' outbound' : '');
+      startBtn.textContent = isOut
+        ? '启动单箱出库（指定有货货位 / 0#自动寻址）'
+        : '启动单箱入库（指定空货位 / 0#自动寻址）';
+      document.getElementById('grid-hint').textContent =
+        isOut ? '6×6 货位状态（点击绿色有货位出库）' : '6×6 货位状态（点击空货位入库）';
+      document.getElementById('sel-label').textContent = '自动检索 (0#)';
+      document.getElementById('sel-label').style.color = isOut ? '#ea580c' : 'var(--accent)';
+
+      // Inbound waiting box only visible in inbound mode (or when idle inbound)
+      if (!isOut && !inboundWaitingBox) spawnInboundBox();
+      if (isOut && inboundWaitingBox) {
+        worldGroup.remove(inboundWaitingBox);
+        inboundWaitingBox = null;
+      }
+      refreshRackGridUI();
+      updateBatchButtonLabel();
+      updateHUD();
+    }
+
+    function resetAll() {
+      plc.occupied.fill(false);
+      for (const mesh of placedBoxMeshes.values()) placedBoxesGroup.remove(mesh);
+      placedBoxMeshes.clear();
+      if (carriedBox) { topForkGroup.remove(carriedBox); carriedBox = null; }
+      clearOutboundBox();
+      plc.step = 0;
+      plc.workSlot = 0;
+      plc.targetSlotCfg = 0;
+      plc.queue = [];
+      plc.inboundCount = 0;
+      plc.outboundCount = 0;
+      plc.curDZ = 0; plc.curDY = 0; plc.curForkX = 0; plc.curHookRad = 0;
+      plc.hookClamped = false;
+      plc.trail = [[0, 0]];
+      targetHighlight.visible = false;
+      applyRigPose();
+      if (plc.uiMode === 'inbound') spawnInboundBox();
+      else if (inboundWaitingBox) { worldGroup.remove(inboundWaitingBox); inboundWaitingBox = null; }
+      document.getElementById('sel-label').textContent = '自动检索 (0#)';
+      refreshRackGridUI();
+      updateBatchButtonLabel();
+      updateHUD();
+      drawXZPlot();
+      addLog('RESET', '已清空全部 36 货位与出库台，堆垛机归零待命');
+    }
+
+    function resolveSlot(cfg, isOutbound) {
+      if (cfg >= 1 && cfg <= 36) {
+        if (!isOutbound) return plc.occupied[cfg] ? 0 : cfg;
+        return plc.occupied[cfg] ? cfg : 0;
+      }
+      for (let i = 1; i <= 36; i++) {
+        if (!isOutbound && !plc.occupied[i]) return i;
+        if (isOutbound && plc.occupied[i]) return i;
+      }
+      return 0;
+    }
+
+    function startPhase(nextStep, duration, { dZ = plc.curDZ, dY = plc.curDY, forkX = plc.curForkX, hook = plc.curHookRad } = {}) {
+      plc.step = nextStep;
+      plc.phaseT = 0;
+      plc.phaseDur = Math.max(0.15, duration);
+      plc.fromDZ = plc.curDZ;   plc.toDZ = dZ;
+      plc.fromDY = plc.curDY;   plc.toDY = dY;
+      plc.fromForkX = plc.curForkX; plc.toForkX = forkX;
+      plc.fromHook = plc.curHookRad; plc.toHook = hook;
+      const isOut = plc.activeJobType === 'outbound';
+      const dict = isOut ? OUTBOUND_STEPS : INBOUND_STEPS;
+      addLog(`${isOut ? '出库' : '入库'} S${nextStep}`, `${dict[nextStep]}${plc.workSlot ? ` [${plc.workSlot}#]` : ''}`, isOut);
+      updateHUD();
+    }
+
+    function beginJob(type, slot) {
+      if (!slot) return false;
+      if (type === 'inbound' && plc.occupied[slot]) return false;
+      if (type === 'outbound' && !plc.occupied[slot]) return false;
+
+      plc.activeJobType = type;
+      plc.workSlot = slot;
+      plc.trail = [[plc.curDZ * 1000, getThesisPlcZ()]];
+
+      const tgt = slotToWorldTarget(slot);
+      const isOut = type === 'outbound';
+      highlightLineMat.color.setHex(isOut ? 0xea580c : 0x2563eb);
+      highlightFillMat.color.setHex(isOut ? 0xf97316 : 0x3b82f6);
+      targetHighlight.position.set(tgt.boxWorld[0], tgt.boxWorld[1] + 0.118, tgt.boxWorld[2]);
+      targetHighlight.visible = true;
+
+      refreshRackGridUI();
+
+      if (!isOut) {
+        if (!inboundWaitingBox) spawnInboundBox();
+        startPhase(10, 1.30, { forkX: rigConfig.coords.fork_extend_inbound_x_m });
+      } else {
+        // Outbound Step 10: empty X-Z travel to target rack slot
+        const dist = Math.hypot(tgt.dZ - plc.curDZ, tgt.dY - plc.curDY);
+        const dur = Math.max(1.5, dist * 0.68);
+        startPhase(10, dur, { dZ: tgt.dZ, dY: tgt.dY });
+      }
+      return true;
+    }
+
+    function finishJobAndContinue() {
+      const isOut = plc.activeJobType === 'outbound';
+      addLog('DONE', `货位 ${plc.workSlot}# ${isOut ? '自动出库' : '自动入库'}闭环完成`, isOut);
+      plc.step = 0;
+      plc.workSlot = 0;
+      plc.targetSlotCfg = 0;
+      document.getElementById('sel-label').textContent = '自动检索 (0#)';
+      if (plc.uiMode === 'inbound') spawnInboundBox();
+      refreshRackGridUI();
+      updateBatchButtonLabel();
+      updateHUD();
+
+      if (plc.queue.length > 0) {
+        const next = plc.queue.shift();
+        updateBatchButtonLabel();
+        setTimeout(() => {
+          if (plc.step === 0) beginJob(next.type, next.slot);
+        }, 420);
+      } else {
+        updateBatchButtonLabel();
+      }
+    }
+
+    function advancePLCStateMachine() {
+      const C = rigConfig.coords;
+      const tgt = plc.workSlot ? slotToWorldTarget(plc.workSlot) : null;
+
+      if (plc.activeJobType === 'inbound') {
+        // ==================== FB_AutoInbound (07_FB_AutoInbound.scl) ====================
+        switch (plc.step) {
+          case 10:
+            startPhase(20, 0.72, { hook: THREE.MathUtils.degToRad(90) });
+            break;
+          case 20:
+            plc.hookClamped = true;
+            if (inboundWaitingBox) {
+              worldGroup.remove(inboundWaitingBox);
+              carriedBox = inboundWaitingBox;
+              inboundWaitingBox = null;
+              const cb = C.carriage_box_bottom_at_origin;
+              carriedBox.position.set(cb[0], cb[1], cb[2]);
+              topForkGroup.add(carriedBox);
+            }
+            startPhase(30, 1.40, { forkX: 0 });
+            break;
+          case 30: {
+            const dist = Math.hypot(tgt.dZ - plc.curDZ, tgt.dY - plc.curDY);
+            startPhase(40, Math.max(1.55, dist * 0.70), { dZ: tgt.dZ, dY: tgt.dY });
+            break;
+          }
+          case 40:
+            startPhase(50, 0.42, {});
+            break;
+          case 50:
+            startPhase(60, 1.40, { forkX: C.fork_extend_rack_x_m });
+            break;
+          case 60:
+            startPhase(70, 0.72, { hook: 0 });
+            break;
+          case 70:
+            plc.hookClamped = false;
+            if (carriedBox) {
+              topForkGroup.remove(carriedBox);
+              carriedBox.position.set(tgt.boxWorld[0], tgt.boxWorld[1], tgt.boxWorld[2]);
+              placedBoxesGroup.add(carriedBox);
+              placedBoxMeshes.set(plc.workSlot, carriedBox);
+              carriedBox = null;
+            }
+            targetHighlight.visible = false;
+            startPhase(80, 1.30, { forkX: 0 });
+            break;
+          case 80: {
+            plc.occupied[plc.workSlot] = true;
+            plc.inboundCount++;
+            refreshRackGridUI();
+            const dist = Math.hypot(plc.curDZ, plc.curDY);
+            startPhase(90, Math.max(1.45, dist * 0.62), { dZ: 0, dY: 0 });
+            break;
+          }
+          case 90:
+            finishJobAndContinue();
+            break;
+        }
+      } else {
+        // ==================== FB_AutoOutbound (08_FB_AutoOutbound.scl) ====================
+        switch (plc.step) {
+          case 10:
+            // Arrived at rack slot -> Step 20 200ms occupied verify
+            startPhase(20, 0.42, {});
+            break;
+          case 20:
+            // Verified occupied -> Step 30 extend fork into rack (+X)
+            startPhase(30, 1.35, { forkX: C.fork_extend_rack_x_m });
+            break;
+          case 30:
+            // Reached box -> Step 40 clamp hooks
+            startPhase(40, 0.72, { hook: THREE.MathUtils.degToRad(90) });
+            break;
+          case 40:
+            // Attach box from rack to topForkGroup -> Step 50 retract to Y=0
+            plc.hookClamped = true;
+            {
+              const rackBox = placedBoxMeshes.get(plc.workSlot);
+              if (rackBox) {
+                placedBoxesGroup.remove(rackBox);
+                placedBoxMeshes.delete(plc.workSlot);
+                carriedBox = rackBox;
+                const cb = C.carriage_box_bottom_at_origin;
+                carriedBox.position.set(cb[0], cb[1], cb[2]);
+                topForkGroup.add(carriedBox);
+              }
+            }
+            targetHighlight.visible = false;
+            startPhase(50, 1.40, { forkX: 0 });
+            break;
+          case 50: {
+            // Clear slot occupancy & move X-Z back to 0# outbound station
+            plc.occupied[plc.workSlot] = false;
+            refreshRackGridUI();
+            const dist = Math.hypot(plc.curDZ, plc.curDY);
+            startPhase(60, Math.max(1.55, dist * 0.70), { dZ: 0, dY: 0 });
+            break;
+          }
+          case 60:
+            // Arrived at 0# -> Step 70 check outbound station sensor (%I0.5=FALSE)
+            if (outboundRestingBox) {
+              // Simulate AGV/operator clearing previous box on outbound station so %I0.5=FALSE
+              clearOutboundBox();
+            }
+            startPhase(70, 0.42, {});
+            break;
+          case 70:
+            // Outbound table free -> Step 80 extend fork to outbound table (+X, i_PlaceDirBack=TRUE)
+            startPhase(80, 1.38, { forkX: C.fork_extend_outbound_x_m || 0.9332 });
+            break;
+          case 80:
+            // Reached outbound table -> Step 90 release hooks
+            startPhase(90, 0.72, { hook: 0 });
+            break;
+          case 90:
+            // Place box onto outbound table -> Step 100 retract fork to center
+            plc.hookClamped = false;
+            if (carriedBox) {
+              topForkGroup.remove(carriedBox);
+              const ob = C.outbound_box_bottom_pos;
+              carriedBox.position.set(ob[0], ob[1], ob[2]);
+              worldGroup.add(carriedBox);
+              outboundRestingBox = carriedBox;
+              carriedBox = null;
+            }
+            startPhase(100, 1.30, { forkX: 0 });
+            break;
+          case 100:
+            plc.outboundCount++;
+            finishJobAndContinue();
+            break;
+        }
+      }
+    }
+
+    function applyRigPose() {
+      stackerGroup.position.z = plc.curDZ;
+      carriageGroup.position.y = plc.curDY;
+      midForkGroup.position.x = plc.curForkX * 0.5;
+      topForkGroup.position.x = plc.curForkX;
+
+      // 四个货钩绕各自水平驱动轴 (X轴) 同步向内翻转 90° 扣住料箱前后壁
+      const ang = plc.curHookRad;
+      if (hookPivots.hook_1) hookPivots.hook_1.rotation.x = -ang;
+      if (hookPivots.hook_2) hookPivots.hook_2.rotation.x = -ang;
+      if (hookPivots.hook_3) hookPivots.hook_3.rotation.x =  ang;
+      if (hookPivots.hook_4) hookPivots.hook_4.rotation.x =  ang;
+
+      if (plc.step === 0) {
+        beaconMat.color.setHex(0xf59e0b);
+        beaconMat.emissive.setHex(0xf59e0b);
+      } else if ((plc.activeJobType === 'inbound' && plc.step === 50) || (plc.activeJobType === 'outbound' && (plc.step === 20 || plc.step === 70))) {
+        beaconMat.color.setHex(0x06b6d4);
+        beaconMat.emissive.setHex(0x06b6d4);
+      } else {
+        beaconMat.color.setHex(0x22c55e);
+        beaconMat.emissive.setHex(0x22c55e);
+      }
+    }
+
+    // =========================================================================
+    // 5. Camera Presets & Follow Mode
+    // =========================================================================
+    let camMode = 'iso';
+    let camLerp = null;
+
+    function setCameraPreset(mode) {
+      camMode = mode;
+      document.querySelectorAll('.cam-toolbar [data-cam]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.cam === mode);
+      });
+      if (mode === 'iso') {
+        camLerp = { pos: new THREE.Vector3(8.8, 4.8, 6.4), tgt: new THREE.Vector3(0.2, 2.25, -1.1) };
+      } else if (mode === 'front') {
+        camLerp = { pos: new THREE.Vector3(10.2, 2.7, -0.9), tgt: new THREE.Vector3(0.2, 2.3, -0.9) };
+      } else if (mode === 'top') {
+        camLerp = { pos: new THREE.Vector3(0.4, 12.6, -0.6), tgt: new THREE.Vector3(0.2, 1.0, -0.6) };
+      } else if (mode === 'follow') {
+        camLerp = null;
+      }
+    }
+
+    controls.addEventListener('start', () => {
+      camLerp = null;
+      if (camMode === 'follow') {
+        camMode = 'free';
+        document.querySelectorAll('.cam-toolbar [data-cam]').forEach((b) => b.classList.remove('active'));
+      }
+    });
+
+    // =========================================================================
+    // 6. UI Construction & Telemetry Updates
+    // =========================================================================
+    function buildRackGridUI() {
+      const gridEl = document.getElementById('rack-grid');
+      gridEl.innerHTML = '';
+      // 自右向左按列递增 (c=6..1)，自下向上按层递增 (r=6..1)，与论文图4.2及03_FC_Addressing完全一致：1#在右下角，36#在左上角
+      for (let r = 6; r >= 1; r--) {
+        for (let c = 6; c >= 1; c--) {
+          const slot = (r - 1) * 6 + c;
+          const cell = document.createElement('button');
+          cell.className = 'slot-cell';
+          cell.dataset.slot = slot;
+          cell.textContent = `${slot}#`;
+          cell.title = `货位 ${slot}# (第${r}层 第${c}列)`;
+          cell.addEventListener('click', () => {
+            if (plc.step !== 0) return;
+            const isOut = plc.uiMode === 'outbound';
+            if (!isOut && plc.occupied[slot]) return;
+            if (isOut && !plc.occupied[slot]) return;
+            plc.targetSlotCfg = (plc.targetSlotCfg === slot) ? 0 : slot;
+            document.getElementById('sel-label').textContent =
+              plc.targetSlotCfg === 0 ? '自动检索 (0#)' : `指定 ${plc.targetSlotCfg}# (L${r}-C${c})`;
+            refreshRackGridUI();
+          });
+          gridEl.appendChild(cell);
+        }
+      }
+      resetAll();
+    }
+
+    function refreshRackGridUI() {
+      const isOut = plc.uiMode === 'outbound';
+      document.querySelectorAll('.slot-cell').forEach((el) => {
+        const s = Number(el.dataset.slot);
+        el.classList.remove('occupied', 'selected', 'selected-out', 'active-target', 'active-target-out', 'disabled');
+        if (s === plc.workSlot && plc.step !== 0) {
+          el.classList.add(plc.activeJobType === 'outbound' ? 'active-target-out' : 'active-target');
+        } else if (plc.occupied[s]) {
+          el.classList.add('occupied');
+          if (!isOut) el.classList.add('disabled');
+          else if (s === plc.targetSlotCfg) el.classList.add('selected-out');
+        } else {
+          if (isOut) el.classList.add('disabled');
+          else if (s === plc.targetSlotCfg) el.classList.add('selected');
+        }
+      });
+    }
+
+    function addLog(tag, msg, isOut = false) {
+      const box = document.getElementById('plc-log');
+      const div = document.createElement('div');
+      div.className = 'log-line';
+      div.innerHTML = `<strong class="${isOut ? 'out-tag' : ''}">[${tag}]</strong> ${msg}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function getThesisPlcZ() {
+      // 3D 物理抬升量 curDY (m): 0# = 0.0, Row r = 0.2 + (r-1)*0.6
+      // 论文坐标 plcZ (mm):      0# = 0.0, Row r = 317.5 + (r-1)*600.0
+      if (!rigConfig) return 0;
+      const dy = plc.curDY;
+      if (dy <= 0.0001) return 0;
+      if (plc.workSlot) {
+        const tgt = slotToWorldTarget(plc.workSlot);
+        if (tgt.dY > 0.0001) {
+          return (dy / tgt.dY) * tgt.plcZ_mm;
+        }
+      }
+      return dy * 1000 + 122.2;
+    }
+
+    function getThesisPlcY() {
+      if (!rigConfig) return 0;
+      const C = rigConfig.coords;
+      const fx = plc.curForkX;
+      if (Math.abs(fx) < 0.0001) return 0;
+      if (fx < 0) {
+        return (fx / C.fork_extend_inbound_x_m) * (-826.2);
+      }
+      const maxPos = (plc.activeJobType === 'outbound' && plc.step >= 70)
+        ? (C.fork_extend_outbound_x_m || 0.9332)
+        : C.fork_extend_rack_x_m;
+      return (fx / maxPos) * 826.2;
+    }
+
+    function updateHUD() {
+      const isOut = (plc.step === 0 ? plc.uiMode : plc.activeJobType) === 'outbound';
+      const dot = document.getElementById('status-dot');
+      dot.className = 'brand-dot ' + (plc.step === 0 ? 'idle' : (isOut ? 'out-busy' : 'busy'));
+
+      const badge = document.getElementById('hud-step');
+      badge.className = 'step-badge' + (isOut ? ' outbound' : '');
+      badge.textContent = `${isOut ? '出库' : '入库'} STEP ${plc.step}`;
+
+      const dict = isOut ? OUTBOUND_STEPS : INBOUND_STEPS;
+      document.getElementById('hud-desc').textContent = dict[plc.step] || '';
+      // 严格按论文第4.4节与3.3.3节坐标系换算显示:
+      // X: 0 -> -1905 - (c-1)*551.2 mm (与3D位移完全一致)
+      // Z: 0 -> 200.0 + (r-1)*600.0 mm (0#为0, 1#为200.0, 36#为3200.0 mm)
+      // Y: 0 <-> ±826.2 mm (新版PLC工作行程±826.20 mm)
+      const dispX = plc.curDZ * 1000;
+      const dispZ = getThesisPlcZ();
+      const dispY = getThesisPlcY();
+      document.getElementById('val-x').textContent = `${dispX.toFixed(1)} mm`;
+      document.getElementById('val-z').textContent = `${dispZ.toFixed(1)} mm`;
+      document.getElementById('val-y').textContent = `${dispY.toFixed(1)} mm`;
+      document.getElementById('val-hook').textContent = `${plc.hookClamped ? '夹紧' : '松开'} · ${plc.workSlot || 0}#`;
+      document.getElementById('hud-count').textContent = `入:${plc.inboundCount} 出:${plc.outboundCount}`;
+    }
+
+    function drawXZPlot() {
+      const cv = document.getElementById('xz-canvas');
+      const ctx = cv.getContext('2d');
+      const W = cv.width, H = cv.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const mapX = (xmm) => W - 14 - ((-xmm) / 5400) * (W - 28);
+      const mapY = (zmm) => H - 10 - (zmm / 3600) * (H - 20);
+
+      for (let s = 1; s <= 36; s++) {
+        const { r, c } = slotToRowCol(s);
+        const sx = mapX(-1730.37 - (c - 1) * 686.20);
+        const sy = mapY(200.0 + (r - 1) * 600.0);
+        ctx.fillStyle = s === plc.workSlot
+          ? (plc.activeJobType === 'outbound' ? '#ea580c' : '#2563eb')
+          : plc.occupied[s] ? '#059669' : 'rgba(100,116,139,0.35)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, s === plc.workSlot ? 3.2 : 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.arc(mapX(0), mapY(0), 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (plc.trail.length > 1) {
+        ctx.strokeStyle = plc.activeJobType === 'outbound' ? '#ea580c' : '#2563eb';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        plc.trail.forEach(([x, z], idx) => {
+          const px = mapX(x), py = mapY(z);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#06b6d4';
+      ctx.beginPath();
+      ctx.arc(mapX(plc.curDZ * 1000), mapY(getThesisPlcZ()), 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // =========================================================================
+    // 7. Button Wiring & Video Recorder
+    // =========================================================================
+    document.getElementById('tab-inbound').addEventListener('click', () => setUIMode('inbound'));
+    document.getElementById('tab-outbound').addEventListener('click', () => setUIMode('outbound'));
+
+    document.querySelectorAll('.cam-toolbar [data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      const dark = document.body.classList.toggle('dark');
+      const bg = dark ? 0x0f172a : 0xeaf0f6;
+      scene.background.setHex(bg);
+      scene.fog.color.setHex(bg);
+      floorMat.color.setHex(dark ? 0x1e293b : 0xe2e8f0);
+    });
+
+    document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+      const c = document.body.classList.toggle('panel-collapsed');
+      document.getElementById('btn-toggle-panel').textContent = c ? '显示面板' : '隐藏面板';
+    });
+
+    document.getElementById('btn-start-one').addEventListener('click', () => {
+      if (plc.step !== 0) return;
+      const isOut = plc.uiMode === 'outbound';
+      const slot = resolveSlot(plc.targetSlotCfg, isOut);
+      if (!slot) {
+        addLog('ALARM', isOut ? '当前货架为空或所选货位无货，请先执行入库！' : '目标货位已被占用或库满！', isOut);
+        return;
+      }
+      plc.paused = false;
+      beginJob(plc.uiMode, slot);
+    });
+
+    function updateBatchButtonLabel() {
+      const batchBtn = document.getElementById('btn-batch');
+      const isOut = plc.uiMode === 'outbound';
+      if (plc.queue.length > 0) {
+        batchBtn.textContent = `■ 停止后续排队（剩余 ${plc.queue.length} 箱）`;
+      } else {
+        batchBtn.textContent = isOut
+          ? '▶ 一键按序连续出库（逐箱清空货架）'
+          : '▶ 一键按序连续入库（1# → 36#）';
+      }
+    }
+
+    document.getElementById('btn-batch').addEventListener('click', () => {
+      // 如果正在连续队列运行中，再点一次即可取消后续排队（本箱完成后待命）
+      if (plc.step !== 0 && plc.queue.length > 0) {
+        plc.queue = [];
+        updateBatchButtonLabel();
+        addLog('CTRL', '已取消后续连续排队，当前箱完成后自动停机待命', plc.activeJobType === 'outbound');
+        return;
+      }
+      if (plc.step !== 0) return;
+      const isOut = plc.uiMode === 'outbound';
+      if (!isOut) {
+        const emptySlots = [];
+        for (let s = 1; s <= 36; s++) if (!plc.occupied[s]) emptySlots.push(s);
+        if (emptySlots.length === 0) {
+          addLog('ALARM', '36 个货位已全部存满，可切换【自动出库】或点击【清空重置】');
+          return;
+        }
+        plc.paused = false;
+        addLog('AUTO-IN', `按序连续入库排程 -> ${emptySlots[0]}# ~ ${emptySlots[emptySlots.length - 1]}# (共 ${emptySlots.length} 箱)`);
+        plc.queue = emptySlots.slice(1).map((s) => ({ type: 'inbound', slot: s }));
+        updateBatchButtonLabel();
+        beginJob('inbound', emptySlots[0]);
+      } else {
+        const occupiedSlots = [];
+        for (let s = 1; s <= 36; s++) if (plc.occupied[s]) occupiedSlots.push(s);
+        if (occupiedSlots.length === 0) {
+          addLog('ALARM', '当前货架全空（库空报警 Fault=12），请先切回【自动入库】存入料箱！', true);
+          return;
+        }
+        plc.paused = false;
+        addLog('AUTO-OUT', `按序连续出库排程 -> ${occupiedSlots.map((s) => s + '#').join(' → ')}`, true);
+        plc.queue = occupiedSlots.slice(1).map((s) => ({ type: 'outbound', slot: s }));
+        updateBatchButtonLabel();
+        beginJob('outbound', occupiedSlots[0]);
+      }
+    });
+
+    document.getElementById('btn-pause').addEventListener('click', () => {
+      plc.paused = !plc.paused;
+      addLog('CTRL', plc.paused ? '已暂停动画' : '已继续运行');
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', resetAll);
+
+    document.getElementById('speed-slider').addEventListener('input', (e) => {
+      plc.speed = Number(e.target.value);
+      document.getElementById('speed-val').textContent = `${plc.speed.toFixed(1)}×`;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'h' || e.key === 'H') document.getElementById('btn-toggle-panel').click();
+      else if (e.code === 'Space') { e.preventDefault(); document.getElementById('btn-pause').click(); }
+    });
+
+    // Built-in Canvas Video Recorder
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    document.getElementById('btn-rec').addEventListener('click', () => {
+      const btn = document.getElementById('btn-rec');
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        btn.classList.remove('rec-active');
+        btn.textContent = '录制视频';
+        return;
+      }
+      const stream = renderer.domElement.captureStream(30);
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      recordedChunks = [];
+      mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+      mediaRecorder.ondataavailable = (ev) => { if (ev.data.size > 0) recordedChunks.push(ev.data); };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `夹抱式堆垛机_PLC自动出入库_${Date.now()}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        addLog('VIDEO', '视频录制完成，已自动下载 .webm 文件！');
+      };
+      mediaRecorder.start();
+      btn.classList.add('rec-active');
+      btn.textContent = '停止并保存';
+      addLog('VIDEO', '开始录制当前 3D 自由视角画面 (30fps)...');
+    });
+
+    // =========================================================================
+    // 8. Main Animation Loop
+    // =========================================================================
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) * 0.001);
+      lastTime = now;
+
+      if (plc.step !== 0 && !plc.paused && rigConfig) {
+        plc.phaseT += dt * plc.speed;
+        const u = Math.min(1, plc.phaseT / plc.phaseDur);
+        const s = sCurve(u);
+
+        plc.curDZ = plc.fromDZ + (plc.toDZ - plc.fromDZ) * s;
+        plc.curDY = plc.fromDY + (plc.toDY - plc.fromDY) * s;
+        plc.curForkX = plc.fromForkX + (plc.toForkX - plc.fromForkX) * s;
+        plc.curHookRad = plc.fromHook + (plc.toHook - plc.fromHook) * s;
+
+        applyRigPose();
+
+        const isXZMove =
+          (plc.activeJobType === 'inbound' && (plc.step === 40 || plc.step === 90)) ||
+          (plc.activeJobType === 'outbound' && (plc.step === 10 || plc.step === 60));
+        if (isXZMove) {
+          const lastPt = plc.trail[plc.trail.length - 1];
+          const nx = plc.curDZ * 1000, nz = getThesisPlcZ();
+          if (!lastPt || Math.hypot(nx - lastPt[0], nz - lastPt[1]) > 25) {
+            plc.trail.push([nx, nz]);
+          }
+        }
+        updateHUD();
+        drawXZPlot();
+
+        if (u >= 1) advancePLCStateMachine();
+      }
+
+      if (targetHighlight.visible) {
+        highlightFillMat.opacity = 0.10 + 0.09 * Math.sin(now * 0.006);
+      }
+
+      if (camLerp) {
+        camera.position.lerp(camLerp.pos, 0.08);
+        controls.target.lerp(camLerp.tgt, 0.08);
+        if (camera.position.distanceTo(camLerp.pos) < 0.02) camLerp = null;
+      } else if (camMode === 'follow' && rigConfig) {
+        const fx = plc.curForkX * 0.55;
+        const fy = 0.95 + plc.curDY;
+        const fz = rigConfig.coords.origin_z_m + plc.curDZ;
+        const desiredTgt = new THREE.Vector3(fx, fy, fz);
+        const desiredPos = new THREE.Vector3(fx - 3.2, fy + 0.95, fz - 0.25);
+        controls.target.lerp(desiredTgt, 0.08);
+        camera.position.lerp(desiredPos, 0.06);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    initAssets().catch((err) => {
+      loadStatus.textContent = '加载失败: ' + err.message;
+      console.error(err);
+    });
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
